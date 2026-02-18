@@ -1,0 +1,2090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SCFHS Pass Prediction Engine</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #f4f6f8;
+  margin: 0;
+}
+.container {
+  max-width: 900px;
+  margin: auto;
+  background: #ffffff;
+  padding: 20px;
+  min-height: 100vh;
+}
+h1, h2 {
+  text-align: center;
+}
+.hidden { display: none; }
+input, button {
+  padding: 10px;
+  margin: 6px 0;
+  width: 100%;
+  font-size: 16px;
+}
+.option {
+  border: 1px solid #ccc;
+  padding: 10px;
+  margin-top: 8px;
+  cursor: pointer;
+}
+.option:hover { background: #eef2f5; }
+.option.selected { background: #d9e8ff; }
+.option.correct { border-left: 6px solid green; }
+.option.wrong { border-left: 6px solid red; }
+.rationale {
+  background: #f9fafb;
+  border: 1px solid #ccc;
+  padding: 15px;
+  margin-top: 15px;
+}
+.report {
+  background: #f1f5f9;
+  padding: 20px;
+  margin-top: 20px;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<!-- START SCREEN -->
+<div id="startScreen">
+  <h1>SCFHS Pass Prediction Test</h1>
+  <input type="text" id="candidateName" placeholder="Full Name">
+  <input type="text" id="candidateID" placeholder="Candidate ID">
+  <button onclick="startExam()">Start Test</button>
+</div>
+
+<!-- EXAM SCREEN -->
+<div id="examScreen" class="hidden">
+  <h2 id="qCounter"></h2>
+  <p id="questionText"></p>
+  <div id="options"></div>
+  <button onclick="submitAnswer()">Submit Answer</button>
+
+  <div id="rationaleBox" class="rationale hidden"></div>
+  <button id="nextBtn" class="hidden" onclick="nextQuestion()">Next Question</button>
+</div>
+
+<!-- RESULT SCREEN -->
+<div id="resultScreen" class="hidden">
+  <h1>PASS PREDICTION RESULT</h1>
+  <div id="finalReport" class="report"></div>
+</div>
+
+</div>
+
+<script>
+// ================= QUESTIONS =================
+const questions = [
+{
+  q: "A 68-year-old patient with pneumonia becomes restless. BP 88/54, HR 124, RR 30, SpO₂ 89%. Priority action?",
+  options: [
+    { text:"Notify physician", tag:"STR" },
+    { text:"Elevate HOB and apply oxygen", tag:"SCFHS" },
+    { text:"Obtain ABGs", tag:"NCLEX" },
+    { text:"Prepare for intubation", tag:"SAFE_DELAY" }
+  ],
+  correctTag:"SCFHS",
+  rationale:{
+    correct:"Immediate oxygenation addresses life-threatening hypoxia before escalation.",
+    distractors:{
+      STR:"Escalation without stabilization delays correction of hypoxia.",
+      NCLEX:"Diagnostics do not treat impaired gas exchange.",
+      SAFE_DELAY:"Advanced airway preparation comes after basic stabilization."
+    }
+  }
+},
+{
+  q: "A client with heart failure suddenly develops pink frothy sputum and severe dyspnea. SpO₂ 86%. FIRST action?",
+  options: [
+    { text:"Increase oxygen via non-rebreather", tag:"SCFHS" },
+    { text:"Prepare IV furosemide", tag:"NCLEX" },
+    { text:"Notify rapid response", tag:"STR" },
+    { text:"Auscultate lung sounds", tag:"SAFE_DELAY" }
+  ],
+  correctTag:"SCFHS",
+  rationale:{
+    correct:"Improving oxygenation is the priority in acute pulmonary edema.",
+    distractors:{
+      NCLEX:"Diuretics do not immediately correct hypoxia.",
+      STR:"Escalation follows initial stabilization.",
+      SAFE_DELAY:"Assessment delays urgent intervention."
+    }
+  }
+},
+{
+  q: "A 55-year-old female post-thyroidectomy reports tingling around the mouth and fingers. BP 128/76, HR 96, RR 18. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Document findings and reassess in 30 minutes", tag: "SAFE_DELAY" },
+    { text: "Assess for Chvostek’s and Trousseau’s signs", tag: "NCLEX" },
+    { text: "Administer IV calcium gluconate as prescribed", tag: "SCFHS" },
+    { text: "Notify the surgeon immediately", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct:
+      "The patient demonstrates early signs of hypocalcemia, a known postoperative complication. Administering calcium directly addresses neuromuscular instability and prevents progression to laryngospasm or seizures.",
+    distractors: {
+      SAFE_DELAY:
+        "Delaying intervention risks progression to airway compromise.",
+      NCLEX:
+        "Further assessment does not correct the underlying electrolyte disturbance.",
+      STR:
+        "Provider notification is appropriate but should not delay corrective treatment."
+    }
+  }
+},
+{
+  q: "A client with heart failure suddenly develops pink frothy sputum and severe dyspnea. SpO₂ 86% on 2 L nasal cannula. What should the nurse do FIRST?",
+  options: [
+    { text: "Increase oxygen via non-rebreather mask", tag: "SCFHS" },
+    { text: "Prepare IV furosemide", tag: "NCLEX" },
+    { text: "Notify the rapid response team", tag: "STR" },
+    { text: "Auscultate lung sounds", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct:
+      "The patient is experiencing acute pulmonary edema. Immediate improvement of oxygenation is the priority to reduce hypoxia before pharmacologic or escalation measures.",
+    distractors: {
+      NCLEX:
+        "Diuretics are indicated but do not address immediate oxygen deprivation.",
+      STR:
+        "Escalation may be required, but basic airway and breathing support comes first.",
+      SAFE_DELAY:
+        "Further assessment delays life-saving intervention."
+    }
+  }
+},
+{
+  q: "A 72-year-old patient with COPD becomes increasingly drowsy. ABG shows pH 7.28, PaCO₂ 62 mmHg, PaO₂ 58 mmHg. SpO₂ 88% on 4 L nasal cannula. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Increase oxygen flow to 6 L/min", tag: "SAFE_DELAY" },
+    { text: "Prepare the patient for noninvasive ventilation (BiPAP)", tag: "SCFHS" },
+    { text: "Notify the physician of worsening ABGs", tag: "STR" },
+    { text: "Encourage deep breathing and coughing", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct:
+      "The patient demonstrates acute respiratory acidosis with carbon dioxide retention. Noninvasive ventilation improves alveolar ventilation and reduces PaCO₂, addressing the underlying cause of deterioration.",
+    distractors: {
+      SAFE_DELAY:
+        "Increasing oxygen alone may worsen CO₂ retention in COPD patients.",
+      STR:
+        "Provider notification is appropriate but should not delay ventilatory support.",
+      NCLEX:
+        "Breathing exercises are insufficient for acute ventilatory failure."
+    }
+  }
+},
+{
+  q: "A postoperative client reports sudden chest pain and shortness of breath 24 hours after hip surgery. HR 118, RR 28, SpO₂ 90% on room air. What should the nurse do FIRST?",
+  options: [
+    { text: "Administer prescribed PRN analgesics", tag: "SAFE_DELAY" },
+    { text: "Apply oxygen and raise the head of the bed", tag: "SCFHS" },
+    { text: "Request a STAT chest X-ray", tag: "NCLEX" },
+    { text: "Notify the surgeon immediately", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct:
+      "The presentation suggests possible pulmonary embolism. Immediate oxygenation and positioning support gas exchange while further evaluation is arranged.",
+    distractors: {
+      SAFE_DELAY:
+        "Treating pain alone delays management of a potentially fatal condition.",
+      NCLEX:
+        "Diagnostic testing should not precede stabilization.",
+      STR:
+        "Escalation is appropriate but only after initiating supportive care."
+    }
+  }
+},
+{
+  q: "A patient with diabetes becomes confused and diaphoretic. Capillary glucose reads 42 mg/dL. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Administer IV dextrose per protocol", tag: "SCFHS" },
+    { text: "Recheck blood glucose to confirm accuracy", tag: "NCLEX" },
+    { text: "Notify the healthcare provider", tag: "STR" },
+    { text: "Document findings and monitor closely", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct:
+      "The patient is experiencing symptomatic hypoglycemia. Immediate administration of glucose corrects neuroglycopenia and prevents seizure or loss of consciousness.",
+    distractors: {
+      NCLEX:
+        "Repeating testing delays urgent treatment.",
+      STR:
+        "Provider notification should not delay life-saving intervention.",
+      SAFE_DELAY:
+        "Observation without treatment places the patient at significant risk."
+    }
+  }
+},
+{
+  q: "A client receiving a blood transfusion develops fever, chills, and flank pain 15 minutes after initiation. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Stop the transfusion immediately", tag: "SCFHS" },
+    { text: "Administer antipyretics as ordered", tag: "NCLEX" },
+    { text: "Notify the blood bank", tag: "STR" },
+    { text: "Slow the transfusion rate", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct:
+      "These findings suggest an acute hemolytic transfusion reaction. Stopping the transfusion immediately prevents further exposure and reduces the risk of renal failure and shock.",
+    distractors: {
+      NCLEX:
+        "Medications do not address the cause of the reaction.",
+      STR:
+        "Notification is required but only after stopping the transfusion.",
+      SAFE_DELAY:
+        "Slowing the infusion allows continued antigen exposure."
+    }
+  }
+},
+{
+  q: "A patient with a history of stroke suddenly develops unilateral weakness and slurred speech. Time of onset is unknown. What should the nurse do FIRST?",
+  options: [
+    { text: "Perform a rapid neurological assessment", tag: "SCFHS" },
+    { text: "Prepare the patient for CT imaging", tag: "NCLEX" },
+    { text: "Notify the stroke response team", tag: "STR" },
+    { text: "Check blood glucose level", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct:
+      "A focused neurological assessment establishes baseline deficits and guides urgency of further interventions while maintaining rapid workflow.",
+    distractors: {
+      NCLEX:
+        "Imaging is required but should follow immediate bedside assessment.",
+      STR:
+        "Escalation is appropriate after initial evaluation.",
+      SAFE_DELAY:
+        "Glucose assessment is important but should not delay stroke evaluation."
+    }
+  }
+},
+{
+  q: "A 60-year-old man with sepsis becomes hypotensive despite IV fluids. BP 82/48, HR 132, RR 28, SpO₂ 92% on oxygen. Urine output is minimal. What should the nurse do FIRST?",
+  options: [
+    { text: "Notify the physician of hypotension", tag: "STR" },
+    { text: "Initiate vasopressor infusion as prescribed", tag: "SCFHS" },
+    { text: "Measure central venous pressure", tag: "NCLEX" },
+    { text: "Document findings and reassess", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "The patient is in septic shock with persistent hypotension. Vasopressors are required to maintain perfusion after fluid resuscitation.",
+    distractors: {
+      STR: "Notification should not delay life-saving intervention.",
+      NCLEX: "Hemodynamic monitoring does not correct shock.",
+      SAFE_DELAY: "Delaying treatment risks multi-organ failure."
+    }
+  }
+},
+{
+  q: "A postoperative patient suddenly becomes unresponsive. No pulse is palpated. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Call the code blue team", tag: "STR" },
+    { text: "Begin high-quality CPR", tag: "SCFHS" },
+    { text: "Attach the cardiac monitor", tag: "NCLEX" },
+    { text: "Check blood pressure again", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate CPR maintains circulation and oxygen delivery and must begin without delay in cardiac arrest.",
+    distractors: {
+      STR: "Help is needed, but CPR must start immediately.",
+      NCLEX: "Monitoring delays resuscitation.",
+      SAFE_DELAY: "Further assessment is inappropriate without a pulse."
+    }
+  }
+},
+{
+  q: "A client with asthma develops severe wheezing and cannot speak full sentences. RR 34, SpO₂ 88%. What should the nurse do FIRST?",
+  options: [
+    { text: "Administer short-acting bronchodilator", tag: "SCFHS" },
+    { text: "Prepare IV corticosteroids", tag: "NCLEX" },
+    { text: "Notify the respiratory therapist", tag: "STR" },
+    { text: "Obtain peak flow measurement", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Rapid bronchodilation reverses acute airway obstruction and improves ventilation.",
+    distractors: {
+      NCLEX: "Steroids are important but not immediate relief.",
+      STR: "Escalation should not delay treatment.",
+      SAFE_DELAY: "Measurement delays urgent airway management."
+    }
+  }
+},
+{
+  q: "A trauma patient arrives with uncontrolled external bleeding from the thigh. BP 90/56, HR 120. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Apply direct pressure to the wound", tag: "SCFHS" },
+    { text: "Establish two large-bore IV lines", tag: "NCLEX" },
+    { text: "Notify the trauma surgeon", tag: "STR" },
+    { text: "Document estimated blood loss", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Controlling active hemorrhage is the priority to prevent hypovolemic shock.",
+    distractors: {
+      NCLEX: "IV access is important but bleeding control comes first.",
+      STR: "Notification should not delay hemorrhage control.",
+      SAFE_DELAY: "Documentation delays life-saving action."
+    }
+  }
+},
+{
+  q: "A patient receiving opioid analgesia becomes difficult to arouse. RR 8/min, SpO₂ 90%. What should the nurse do FIRST?",
+  options: [
+    { text: "Administer naloxone", tag: "SCFHS" },
+    { text: "Notify the healthcare provider", tag: "STR" },
+    { text: "Apply oxygen via face mask", tag: "NCLEX" },
+    { text: "Document sedation level", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Naloxone reverses opioid-induced respiratory depression and prevents arrest.",
+    distractors: {
+      STR: "Notification should not delay reversal.",
+      NCLEX: "Oxygen alone does not correct hypoventilation.",
+      SAFE_DELAY: "Documentation delays emergency treatment."
+    }
+  }
+},
+{
+  q: "A 70-year-old client with chronic kidney disease presents with muscle weakness and peaked T waves on ECG. Serum potassium is 6.8 mEq/L. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Administer IV calcium gluconate as ordered", tag: "SCFHS" },
+    { text: "Prepare the patient for hemodialysis", tag: "STR" },
+    { text: "Obtain a repeat serum potassium level", tag: "NCLEX" },
+    { text: "Document ECG changes and continue monitoring", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "IV calcium stabilizes the cardiac membrane and immediately reduces the risk of lethal dysrhythmias in severe hyperkalemia.",
+    distractors: {
+      STR: "Dialysis may be required but cardiac stabilization comes first.",
+      NCLEX: "Rechecking labs delays urgent intervention.",
+      SAFE_DELAY: "Monitoring without treatment risks cardiac arrest."
+    }
+  }
+},
+{
+  q: "A patient with diabetic ketoacidosis is receiving IV insulin. Blood glucose drops from 420 mg/dL to 190 mg/dL within 2 hours. What should the nurse do NEXT?",
+  options: [
+    { text: "Add dextrose to the IV fluids", tag: "SCFHS" },
+    { text: "Stop the insulin infusion", tag: "SAFE_DELAY" },
+    { text: "Notify the physician of glucose improvement", tag: "STR" },
+    { text: "Check urine ketones", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Dextrose is added to prevent hypoglycemia while insulin continues to correct ketosis.",
+    distractors: {
+      SAFE_DELAY: "Stopping insulin allows ketoacidosis to worsen.",
+      STR: "Notification should not delay protocol-driven care.",
+      NCLEX: "Assessment does not replace metabolic management."
+    }
+  }
+},
+{
+  q: "A postoperative abdominal surgery patient reports increasing pain and abdominal rigidity. BP 92/58, HR 122. What should the nurse do FIRST?",
+  options: [
+    { text: "Assess for signs of internal bleeding", tag: "SCFHS" },
+    { text: "Administer prescribed opioid analgesic", tag: "SAFE_DELAY" },
+    { text: "Notify the surgeon immediately", tag: "STR" },
+    { text: "Check the surgical dressing", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Hypotension, tachycardia, and rigidity suggest internal hemorrhage requiring rapid assessment.",
+    distractors: {
+      SAFE_DELAY: "Pain control masks worsening instability.",
+      STR: "Notification should follow focused assessment.",
+      NCLEX: "Dressings may appear normal despite internal bleeding."
+    }
+  }
+},
+{
+  q: "A hospitalized patient suddenly becomes confused and agitated. Sodium level is 118 mEq/L. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Initiate seizure precautions", tag: "SCFHS" },
+    { text: "Encourage oral fluid intake", tag: "SAFE_DELAY" },
+    { text: "Request a CT scan of the head", tag: "NCLEX" },
+    { text: "Notify the healthcare provider", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Severe hyponatremia places the patient at high risk for seizures and cerebral edema.",
+    distractors: {
+      SAFE_DELAY: "Fluids may worsen dilutional hyponatremia.",
+      NCLEX: "Imaging delays immediate safety measures.",
+      STR: "Escalation should not delay seizure prevention."
+    }
+  }
+},
+{
+  q: "A patient receiving chemotherapy develops a temperature of 38.6°C (101.5°F). Absolute neutrophil count is 400/mm³. What should the nurse do FIRST?",
+  options: [
+    { text: "Initiate neutropenic sepsis protocol", tag: "SCFHS" },
+    { text: "Administer antipyretics", tag: "SAFE_DELAY" },
+    { text: "Obtain blood cultures", tag: "NCLEX" },
+    { text: "Notify the oncology provider", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Febrile neutropenia is a medical emergency requiring immediate broad-spectrum antibiotics.",
+    distractors: {
+      SAFE_DELAY: "Antipyretics mask infection without treating it.",
+      NCLEX: "Cultures are important but must not delay antibiotics.",
+      STR: "Notification occurs alongside protocol initiation."
+    }
+  }
+},
+{
+  q: "A 65-year-old patient with pneumonia suddenly develops SpO₂ 84% on 2 L nasal cannula, RR 32, HR 128. What should the nurse do FIRST?",
+  options: [
+    { text: "Increase oxygen delivery and position upright", tag: "SCFHS" },
+    { text: "Notify the physician for escalation", tag: "STR" },
+    { text: "Obtain arterial blood gases", tag: "NCLEX" },
+    { text: "Document vitals and continue monitoring", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation and upright positioning address hypoxia before any escalation or diagnostics.",
+    distractors: {
+      STR: "Notification is important but should follow stabilization.",
+      NCLEX: "ABGs provide data but delay urgent intervention.",
+      SAFE_DELAY: "Observation without action risks deterioration."
+    }
+  }
+},
+{
+  q: "A 58-year-old client post-op knee replacement develops sudden shortness of breath and chest pain. HR 120, BP 90/60, SpO₂ 88%. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Apply oxygen and elevate head of bed", tag: "SCFHS" },
+    { text: "Administer PRN analgesic", tag: "SAFE_DELAY" },
+    { text: "Notify the surgeon immediately", tag: "STR" },
+    { text: "Obtain ECG and vital signs", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Presentation suggests pulmonary embolism. Oxygenation and positioning support tissue perfusion while further evaluation occurs.",
+    distractors: {
+      SAFE_DELAY: "Pain management alone delays life-saving interventions.",
+      STR: "Notification should accompany immediate supportive care.",
+      NCLEX: "Diagnostics should not delay stabilization."
+    }
+  }
+},
+{
+  q: "A patient receiving IV heparin has a sudden nosebleed and hematuria. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Stop the heparin infusion immediately", tag: "SCFHS" },
+    { text: "Notify the physician", tag: "STR" },
+    { text: "Apply pressure to the bleeding sites", tag: "NCLEX" },
+    { text: "Document bleeding in the chart", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate cessation of heparin prevents further anticoagulation and potential life-threatening hemorrhage.",
+    distractors: {
+      STR: "Notification is important but should follow stopping the medication.",
+      NCLEX: "Pressure may help local bleeding but does not stop systemic anticoagulation.",
+      SAFE_DELAY: "Documentation without action delays critical intervention."
+    }
+  }
+},
+{
+  q: "A 45-year-old client presents with acute chest pain radiating to the jaw. BP 88/54, HR 110, SpO₂ 92%. What should the nurse do FIRST?",
+  options: [
+    { text: "Apply oxygen and initiate ECG monitoring", tag: "SCFHS" },
+    { text: "Administer PRN nitroglycerin", tag: "SAFE_DELAY" },
+    { text: "Notify the cardiologist", tag: "STR" },
+    { text: "Obtain troponin lab sample", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation and cardiac monitoring stabilize the patient while diagnostics and notification occur.",
+    distractors: {
+      SAFE_DELAY: "PRN medication without monitoring may be unsafe.",
+      STR: "Notification is required but only after stabilization.",
+      NCLEX: "Lab testing is important but should not delay urgent interventions."
+    }
+  }
+},
+{
+  q: "A patient with severe asthma is using accessory muscles and has SpO₂ 85% on 4 L O₂. Peak flow is 180 L/min. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Administer rapid-acting bronchodilator immediately", tag: "SCFHS" },
+    { text: "Increase oxygen to 6 L/min", tag: "SAFE_DELAY" },
+    { text: "Notify the respiratory therapist", tag: "STR" },
+    { text: "Obtain arterial blood gas", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate bronchodilator therapy relieves bronchospasm and improves oxygenation and ventilation.",
+    distractors: {
+      SAFE_DELAY: "Oxygen alone does not treat airflow obstruction.",
+      STR: "Notification should follow immediate treatment.",
+      NCLEX: "ABGs are diagnostic but do not replace urgent therapy."
+    }
+  }
+},
+{
+  q: "A 70-year-old patient with pneumonia develops confusion and SpO₂ 82% on 2 L O₂. What should the nurse do FIRST?",
+  options: [
+    { text: "Increase oxygen delivery and position upright", tag: "SCFHS" },
+    { text: "Notify the physician", tag: "STR" },
+    { text: "Obtain arterial blood gases", tag: "NCLEX" },
+    { text: "Monitor vitals and document", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation and proper positioning address life-threatening hypoxia before any escalation or diagnostics.",
+    distractors: {
+      STR: "Notification is important but should follow stabilization.",
+      NCLEX: "ABGs are informative but delay urgent intervention.",
+      SAFE_DELAY: "Observation without intervention risks deterioration."
+    }
+  }
+},
+{
+  q: "A postoperative patient reports sudden calf pain and swelling 48 hours after knee surgery. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Assess the leg, elevate, and notify physician", tag: "SCFHS" },
+    { text: "Apply warm compresses", tag: "SAFE_DELAY" },
+    { text: "Administer PRN analgesic", tag: "NCLEX" },
+    { text: "Document the findings", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Sudden calf pain and swelling may indicate DVT. Immediate assessment and physician notification prevent embolic complications.",
+    distractors: {
+      SAFE_DELAY: "Warm compresses do not address potential thrombus risk.",
+      NCLEX: "Analgesia does not prevent progression or embolism.",
+      STR: "Documentation is necessary but not the urgent first step."
+    }
+  }
+},
+{
+  q: "A 50-year-old client with diabetes reports dizziness and blurred vision. Capillary glucose reads 38 mg/dL. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Administer fast-acting glucose immediately", tag: "SCFHS" },
+    { text: "Recheck blood glucose", tag: "NCLEX" },
+    { text: "Notify the healthcare provider", tag: "STR" },
+    { text: "Document symptoms and monitor", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Symptomatic hypoglycemia is life-threatening. Immediate glucose administration prevents seizures or loss of consciousness.",
+    distractors: {
+      NCLEX: "Rechecking delays urgent treatment.",
+      STR: "Provider notification is important but should follow immediate intervention.",
+      SAFE_DELAY: "Monitoring without intervention risks serious harm."
+    }
+  }
+},
+{
+  q: "A client receiving chemotherapy develops sudden shortness of breath and facial swelling. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Assess airway and apply high-flow oxygen", tag: "SCFHS" },
+    { text: "Notify oncologist immediately", tag: "STR" },
+    { text: "Document symptoms and continue observation", tag: "SAFE_DELAY" },
+    { text: "Obtain vital signs and lab tests", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Acute airway compromise due to anaphylaxis requires immediate oxygenation and airway assessment before any further action.",
+    distractors: {
+      STR: "Notification follows stabilization, not precedes it.",
+      SAFE_DELAY: "Observation alone can be fatal in airway compromise.",
+      NCLEX: "Diagnostics are important but must not delay emergency intervention."
+    }
+  }
+},
+{
+  q: "A 60-year-old patient with heart failure has sudden weight gain of 3 kg in 2 days, increasing dyspnea, and SpO₂ 88% on 2 L O₂. What should the nurse do FIRST?",
+  options: [
+    { text: "Apply oxygen and elevate head of bed", tag: "SCFHS" },
+    { text: "Notify the physician", tag: "STR" },
+    { text: "Obtain daily weights and intake/output", tag: "SAFE_DELAY" },
+    { text: "Administer PRN diuretic", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation and upright positioning improve tissue oxygenation and reduce pulmonary congestion before other interventions.",
+    distractors: {
+      STR: "Notification is important but should not delay stabilization.",
+      SAFE_DELAY: "Weight monitoring alone does not correct hypoxia.",
+      NCLEX: "PRN medication may be required but stabilization comes first."
+    }
+  }
+},
+{
+  q: "A 65-year-old patient with pneumonia has SpO₂ 84% on room air and is restless. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Apply oxygen and elevate head of bed", tag: "SCFHS" },
+    { text: "Notify physician immediately", tag: "STR" },
+    { text: "Obtain chest X-ray", tag: "NCLEX" },
+    { text: "Monitor vital signs for 30 minutes", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation addresses hypoxia and prevents deterioration before escalation.",
+    distractors: {
+      STR: "Notification is important but follows stabilization.",
+      NCLEX: "Diagnostics delay urgent treatment.",
+      SAFE_DELAY: "Observation alone risks worsening hypoxia."
+    }
+  }
+},
+{
+  q: "A postoperative patient complains of sudden shortness of breath and pleuritic chest pain. HR 120, SpO₂ 88%. What should the nurse do FIRST?",
+  options: [
+    { text: "Apply oxygen and assess airway", tag: "SCFHS" },
+    { text: "Call the surgeon immediately", tag: "STR" },
+    { text: "Document and monitor", tag: "SAFE_DELAY" },
+    { text: "Obtain ECG and labs", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Acute respiratory compromise requires immediate airway and oxygen management before diagnostics or notification.",
+    distractors: {
+      STR: "Notification is important but not before stabilization.",
+      SAFE_DELAY: "Monitoring alone can allow deterioration.",
+      NCLEX: "Diagnostics should not delay life-saving intervention."
+    }
+  }
+},
+{
+  q: "A diabetic patient shows confusion, diaphoresis, and glucose 35 mg/dL. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Administer fast-acting glucose immediately", tag: "SCFHS" },
+    { text: "Recheck glucose to confirm", tag: "NCLEX" },
+    { text: "Notify provider", tag: "STR" },
+    { text: "Document and monitor", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Severe hypoglycemia is life-threatening; immediate glucose prevents seizures and loss of consciousness.",
+    distractors: {
+      NCLEX: "Rechecking delays urgent treatment.",
+      STR: "Notification must follow stabilization.",
+      SAFE_DELAY: "Monitoring without intervention is unsafe."
+    }
+  }
+},
+{
+  q: "A patient on anticoagulation reports sudden headache and visual changes. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Assess neurological status immediately", tag: "SCFHS" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Obtain CT scan", tag: "NCLEX" },
+    { text: "Document vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Rapid neurological assessment identifies life-threatening intracranial events before imaging or notification.",
+    distractors: {
+      STR: "Provider notification is secondary to immediate assessment.",
+      NCLEX: "Imaging is important but should not delay bedside evaluation.",
+      SAFE_DELAY: "Documentation alone does not prevent deterioration."
+    }
+  }
+},
+{
+  q: "A patient with COPD is increasingly drowsy; SpO₂ 86% on 2 L O₂. What should the nurse do FIRST?",
+  options: [
+    { text: "Initiate noninvasive ventilation (BiPAP)", tag: "SCFHS" },
+    { text: "Increase oxygen to 6 L/min", tag: "SAFE_DELAY" },
+    { text: "Notify the physician", tag: "STR" },
+    { text: "Encourage deep breathing", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "BiPAP improves ventilation and reduces CO₂ retention in acute respiratory acidosis, addressing the underlying problem first.",
+    distractors: {
+      SAFE_DELAY: "High-flow O₂ can worsen CO₂ retention.",
+      STR: "Notification must not delay respiratory support.",
+      NCLEX: "Breathing exercises are insufficient for acute ventilatory failure."
+    }
+  }
+},
+{
+  q: "A patient receiving a blood transfusion develops fever and chills 10 minutes after initiation. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Stop the transfusion immediately", tag: "SCFHS" },
+    { text: "Administer antipyretic", tag: "NCLEX" },
+    { text: "Notify the blood bank", tag: "STR" },
+    { text: "Slow transfusion rate", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Stopping the transfusion immediately prevents further hemolytic reaction and serious complications.",
+    distractors: {
+      NCLEX: "Medications do not stop the reaction.",
+      STR: "Notification comes after stopping infusion.",
+      SAFE_DELAY: "Slowing infusion prolongs exposure to antigen."
+    }
+  }
+},
+{
+  q: "A postoperative patient shows sudden unilateral leg swelling and pain. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Assess leg, elevate, notify physician", tag: "SCFHS" },
+    { text: "Apply heat to the leg", tag: "SAFE_DELAY" },
+    { text: "Administer analgesic", tag: "NCLEX" },
+    { text: "Document findings", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate assessment and notification prevent DVT progression or pulmonary embolism.",
+    distractors: {
+      SAFE_DELAY: "Heat alone does not mitigate thrombotic risk.",
+      NCLEX: "Analgesics do not address underlying DVT.",
+      STR: "Documentation follows urgent intervention."
+    }
+  }
+},
+{
+  q: "A client receiving chemotherapy develops facial swelling and dyspnea. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Assess airway and apply high-flow oxygen", tag: "SCFHS" },
+    { text: "Notify oncologist", tag: "STR" },
+    { text: "Document and monitor", tag: "SAFE_DELAY" },
+    { text: "Obtain labs", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Airway compromise from anaphylaxis is life-threatening; immediate oxygenation and assessment are critical.",
+    distractors: {
+      STR: "Notification comes after stabilization.",
+      SAFE_DELAY: "Observation alone is unsafe.",
+      NCLEX: "Labs delay emergency intervention."
+    }
+  }
+},
+{
+  q: "A patient with heart failure reports sudden dyspnea and weight gain over 2 days. SpO₂ 88% on 2 L O₂. What should the nurse do FIRST?",
+  options: [
+    { text: "Apply oxygen and elevate HOB", tag: "SCFHS" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Record weight and I/O", tag: "SAFE_DELAY" },
+    { text: "Administer PRN diuretic", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation and positioning improve oxygen delivery before further interventions.",
+    distractors: {
+      STR: "Notification is secondary to stabilization.",
+      SAFE_DELAY: "Monitoring alone is insufficient.",
+      NCLEX: "Medication comes after immediate support."
+    }
+  }
+},
+{
+  q: "A patient post-thyroidectomy complains of tingling in fingers and mouth. BP 130/78. What is the PRIORITY nursing action?",
+  options: [
+    { text: "Administer IV calcium as prescribed", tag: "SCFHS" },
+    { text: "Document and reassess in 30 minutes", tag: "SAFE_DELAY" },
+    { text: "Notify surgeon immediately", tag: "STR" },
+    { text: "Assess Chvostek’s and Trousseau’s signs", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Hypocalcemia can progress to tetany; immediate IV calcium stabilizes neuromuscular function.",
+    distractors: {
+      SAFE_DELAY: "Delay risks severe complications.",
+      STR: "Notification should not precede treatment.",
+      NCLEX: "Assessment alone does not correct hypocalcemia."
+    }
+  }
+},
+{
+  q: "A client with acute pulmonary edema presents with pink frothy sputum and SpO₂ 86% on 2 L O₂. What should the nurse do FIRST?",
+  options: [
+    { text: "Increase oxygen delivery via non-rebreather mask", tag: "SCFHS" },
+    { text: "Prepare IV furosemide", tag: "NCLEX" },
+    { text: "Notify rapid response team", tag: "STR" },
+    { text: "Auscultate lungs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Oxygenation addresses immediate hypoxia and stabilizes the patient before pharmacologic interventions.",
+    distractors: {
+      NCLEX: "Diuretics help but do not correct hypoxia first.",
+      STR: "Escalation is secondary to stabilization.",
+      SAFE_DELAY: "Assessment alone delays life-saving support."
+    }
+  }
+},
+{
+  q: "A patient post-hip surgery reports sudden chest pain and shortness of breath. HR 120, SpO₂ 90%. What is the FIRST nursing action?",
+  options: [
+    { text: "Apply oxygen and elevate head of bed", tag: "SCFHS" },
+    { text: "Administer PRN analgesics", tag: "SAFE_DELAY" },
+    { text: "Request STAT chest X-ray", tag: "NCLEX" },
+    { text: "Notify surgeon immediately", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation stabilizes the patient while diagnostic evaluation and notification follow.",
+    distractors: {
+      SAFE_DELAY: "Analgesics do not address hypoxia.",
+      NCLEX: "Diagnostics delay urgent supportive care.",
+      STR: "Notification is secondary to stabilization."
+    }
+  }
+},
+{
+  q: "A patient with stroke develops sudden unilateral weakness; time of onset unknown. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Perform rapid neurological assessment", tag: "SCFHS" },
+    { text: "Prepare for CT imaging", tag: "NCLEX" },
+    { text: "Notify stroke team", tag: "STR" },
+    { text: "Check blood glucose", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Rapid bedside neurological assessment establishes baseline and guides urgent interventions.",
+    distractors: {
+      NCLEX: "Imaging follows initial assessment.",
+      STR: "Team notification comes after evaluation.",
+      SAFE_DELAY: "Glucose check is important but should not delay stroke assessment."
+    }
+  }
+},
+{
+  q: "A postoperative patient develops sudden tachycardia, hypotension, and pallor. What should the nurse do FIRST?",
+  options: [
+    { text: "Assess for hemorrhage and apply oxygen", tag: "SCFHS" },
+    { text: "Notify surgeon immediately", tag: "STR" },
+    { text: "Check lab results", tag: "NCLEX" },
+    { text: "Document vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate assessment for bleeding and oxygenation addresses life-threatening complications before escalation.",
+    distractors: {
+      STR: "Notification follows stabilization.",
+      NCLEX: "Lab checks delay urgent intervention.",
+      SAFE_DELAY: "Documentation alone is insufficient."
+    }
+  }
+},
+{
+  q: "A patient reports acute abdominal pain and hypotension postoperatively. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Assess vital signs and apply oxygen", tag: "SCFHS" },
+    { text: "Notify surgeon immediately", tag: "STR" },
+    { text: "Prepare IV analgesics", tag: "NCLEX" },
+    { text: "Document findings", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Early vital sign assessment and oxygenation stabilize the patient in potentially life-threatening shock.",
+    distractors: {
+      STR: "Notification is secondary to stabilization.",
+      NCLEX: "Analgesics delay emergency management.",
+      SAFE_DELAY: "Documentation alone does not prevent deterioration."
+    }
+  }
+},
+{
+  q: "A patient with COPD develops sudden worsening dyspnea and PaCO₂ 65 mmHg. SpO₂ 85% on 2 L O₂. What should the nurse do FIRST?",
+  options: [
+    { text: "Start noninvasive ventilation (BiPAP)", tag: "SCFHS" },
+    { text: "Increase O₂ to 6 L/min", tag: "SAFE_DELAY" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Encourage pursed-lip breathing", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Noninvasive ventilation improves alveolar ventilation and reduces CO₂ retention before any escalation.",
+    distractors: {
+      SAFE_DELAY: "High-flow O₂ can worsen hypercapnia.",
+      STR: "Notification must not delay intervention.",
+      NCLEX: "Breathing exercises are insufficient for acute failure."
+    }
+  }
+},
+{
+  q: "A diabetic patient becomes confused and diaphoretic; glucose 40 mg/dL. What is the FIRST nursing action?",
+  options: [
+    { text: "Administer IV dextrose immediately", tag: "SCFHS" },
+    { text: "Recheck blood glucose", tag: "NCLEX" },
+    { text: "Notify provider", tag: "STR" },
+    { text: "Document and monitor", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Symptomatic hypoglycemia is life-threatening; immediate correction is required.",
+    distractors: {
+      NCLEX: "Rechecking delays urgent treatment.",
+      STR: "Notification comes after intervention.",
+      SAFE_DELAY: "Monitoring without treatment is unsafe."
+    }
+  }
+},
+{
+  q: "A patient post-hip surgery shows unilateral leg swelling and erythema. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Assess leg, elevate, and notify physician", tag: "SCFHS" },
+    { text: "Apply heat locally", tag: "SAFE_DELAY" },
+    { text: "Administer PRN analgesic", tag: "NCLEX" },
+    { text: "Document findings", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate assessment and notification prevent DVT progression and pulmonary embolism.",
+    distractors: {
+      SAFE_DELAY: "Heat does not prevent thromboembolic risk.",
+      NCLEX: "Analgesics do not address the underlying risk.",
+      STR: "Documentation is secondary to stabilization."
+    }
+  }
+},
+{
+  q: "A patient develops sudden dyspnea and hypotension during hemodialysis. What is the FIRST nursing action?",
+  options: [
+    { text: "Stop dialysis, assess airway, and apply oxygen", tag: "SCFHS" },
+    { text: "Notify nephrologist immediately", tag: "STR" },
+    { text: "Check machine settings", tag: "NCLEX" },
+    { text: "Document vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate cessation and oxygenation prevent further hypoxia or cardiovascular compromise.",
+    distractors: {
+      STR: "Notification follows stabilization.",
+      NCLEX: "Machine check delays life-saving care.",
+      SAFE_DELAY: "Documentation alone does not prevent deterioration."
+    }
+  }
+},
+{
+  q: "A postoperative patient shows sudden confusion, hypotension, and tachycardia. What should the nurse do FIRST?",
+  options: [
+    { text: "Assess for internal bleeding and apply oxygen", tag: "SCFHS" },
+    { text: "Notify surgeon", tag: "STR" },
+    { text: "Check lab results", tag: "NCLEX" },
+    { text: "Document vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Rapid assessment identifies life-threatening hemorrhage before notification or labs.",
+    distractors: {
+      STR: "Notification comes after stabilization.",
+      NCLEX: "Labs delay immediate intervention.",
+      SAFE_DELAY: "Documentation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient with acute asthma exacerbation has wheezing and SpO₂ 86% on room air. What is the PRIORITY nursing action?",
+  options: [
+    { text: "Administer prescribed inhaled bronchodilator immediately", tag: "SCFHS" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Obtain arterial blood gas", tag: "NCLEX" },
+    { text: "Monitor vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Rapid bronchodilator therapy relieves bronchospasm and improves oxygenation before escalation.",
+    distractors: {
+      STR: "Notification comes after immediate intervention.",
+      NCLEX: "ABG delays urgent treatment.",
+      SAFE_DELAY: "Monitoring alone does not prevent hypoxia."
+    }
+  }
+},
+{
+  q: "A patient with a tracheostomy develops sudden respiratory distress. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Check for obstruction and suction if needed", tag: "SCFHS" },
+    { text: "Call respiratory therapy", tag: "STR" },
+    { text: "Obtain chest X-ray", tag: "NCLEX" },
+    { text: "Document respiratory rate", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Airway obstruction is immediately life-threatening; prompt suction restores airway patency.",
+    distractors: {
+      STR: "Calling therapy delays intervention.",
+      NCLEX: "Imaging is secondary to airway management.",
+      SAFE_DELAY: "Documentation alone does not address obstruction."
+    }
+  }
+},
+{
+  q: "A patient post-thyroidectomy reports tingling around the mouth. BP 130/80. What should the nurse do FIRST?",
+  options: [
+    { text: "Administer IV calcium as prescribed", tag: "SCFHS" },
+    { text: "Assess Chvostek’s and Trousseau’s signs", tag: "NCLEX" },
+    { text: "Notify surgeon", tag: "STR" },
+    { text: "Document findings", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Early IV calcium prevents progression to tetany and laryngospasm.",
+    distractors: {
+      NCLEX: "Assessment alone does not treat hypocalcemia.",
+      STR: "Notification is secondary to treatment.",
+      SAFE_DELAY: "Documentation does not prevent complications."
+    }
+  }
+},
+{
+  q: "A patient with chest pain and hypotension post-MI develops dyspnea. What is the FIRST nursing action?",
+  options: [
+    { text: "Apply oxygen and monitor vitals", tag: "SCFHS" },
+    { text: "Notify cardiologist", tag: "STR" },
+    { text: "Obtain ECG", tag: "NCLEX" },
+    { text: "Document pain level", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation stabilizes the patient before further evaluation or notification.",
+    distractors: {
+      STR: "Notification is secondary to stabilization.",
+      NCLEX: "ECG delays urgent supportive care.",
+      SAFE_DELAY: "Documentation alone is insufficient."
+    }
+  }
+},
+{
+  q: "A diabetic patient is confused, sweating, and glucose reads 38 mg/dL. What should the nurse do FIRST?",
+  options: [
+    { text: "Administer IV dextrose immediately", tag: "SCFHS" },
+    { text: "Recheck glucose", tag: "NCLEX" },
+    { text: "Notify provider", tag: "STR" },
+    { text: "Document and monitor", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Symptomatic hypoglycemia is life-threatening; immediate correction is required.",
+    distractors: {
+      NCLEX: "Rechecking delays urgent treatment.",
+      STR: "Notification comes after stabilization.",
+      SAFE_DELAY: "Monitoring alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient develops sudden unilateral leg swelling and pain postoperatively. What is the PRIORITY nursing action?",
+  options: [
+    { text: "Assess leg, elevate, and notify physician", tag: "SCFHS" },
+    { text: "Apply heat locally", tag: "SAFE_DELAY" },
+    { text: "Administer PRN analgesics", tag: "NCLEX" },
+    { text: "Document findings", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate assessment and notification prevent DVT progression and PE.",
+    distractors: {
+      SAFE_DELAY: "Heat alone does not prevent thromboembolic risk.",
+      NCLEX: "Analgesics do not address underlying DVT.",
+      STR: "Documentation is secondary to stabilization."
+    }
+  }
+},
+{
+  q: "A patient on anticoagulants reports sudden severe headache. What is the FIRST nursing action?",
+  options: [
+    { text: "Assess neurological status immediately", tag: "SCFHS" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Obtain CT scan", tag: "NCLEX" },
+    { text: "Document findings", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Early neurological assessment identifies life-threatening intracranial events before escalation.",
+    distractors: {
+      STR: "Notification comes after assessment.",
+      NCLEX: "CT scan is secondary to bedside evaluation.",
+      SAFE_DELAY: "Documentation alone is insufficient."
+    }
+  }
+},
+{
+  q: "A patient with acute pulmonary edema presents with frothy sputum and SpO₂ 85%. What is the PRIORITY nursing action?",
+  options: [
+    { text: "Increase oxygen via non-rebreather mask", tag: "SCFHS" },
+    { text: "Prepare IV diuretic", tag: "NCLEX" },
+    { text: "Notify rapid response team", tag: "STR" },
+    { text: "Auscultate lungs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation stabilizes hypoxia before any pharmacologic or escalation interventions.",
+    distractors: {
+      NCLEX: "Diuretics help but do not address immediate hypoxia.",
+      STR: "Escalation is secondary to stabilization.",
+      SAFE_DELAY: "Assessment alone delays life-saving care."
+    }
+  }
+},
+{
+  q: "A postoperative patient develops sudden hypotension and tachycardia. What should the nurse do FIRST?",
+  options: [
+    { text: "Assess for bleeding and apply oxygen", tag: "SCFHS" },
+    { text: "Notify surgeon", tag: "STR" },
+    { text: "Check lab results", tag: "NCLEX" },
+    { text: "Document vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Early assessment and stabilization prevent life-threatening hemorrhage complications.",
+    distractors: {
+      STR: "Notification follows stabilization.",
+      NCLEX: "Lab checks delay urgent intervention.",
+      SAFE_DELAY: "Documentation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient with acute stroke suddenly becomes drowsy with slurred speech. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Perform rapid neurological assessment", tag: "SCFHS" },
+    { text: "Notify stroke team", tag: "STR" },
+    { text: "Obtain CT scan", tag: "NCLEX" },
+    { text: "Check blood glucose", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate neurological assessment identifies life-threatening deficits and guides interventions.",
+    distractors: {
+      STR: "Notification follows assessment.",
+      NCLEX: "Imaging is secondary to bedside assessment.",
+      SAFE_DELAY: "Glucose check delays urgent intervention."
+    }
+  }
+},
+{
+  q: "A patient on anticoagulants develops sudden hematuria and hypotension. What should the nurse do FIRST?",
+  options: [
+    { text: "Assess bleeding and apply oxygen", tag: "SCFHS" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Check labs", tag: "NCLEX" },
+    { text: "Document vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Rapid assessment prevents worsening hemorrhage and guides immediate intervention.",
+    distractors: {
+      STR: "Notification comes after stabilization.",
+      NCLEX: "Labs delay urgent care.",
+      SAFE_DELAY: "Documentation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A diabetic patient is found confused, sweating, and pale. Glucose reads 32 mg/dL. What is the PRIORITY nursing action?",
+  options: [
+    { text: "Administer IV dextrose immediately", tag: "SCFHS" },
+    { text: "Recheck blood glucose", tag: "NCLEX" },
+    { text: "Notify provider", tag: "STR" },
+    { text: "Document and monitor", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Symptomatic hypoglycemia is life-threatening; immediate glucose administration prevents seizures or loss of consciousness.",
+    distractors: {
+      NCLEX: "Rechecking delays urgent treatment.",
+      STR: "Notification should not delay intervention.",
+      SAFE_DELAY: "Observation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A postoperative patient suddenly reports shortness of breath and chest pain. SpO₂ 89%. What should the nurse do FIRST?",
+  options: [
+    { text: "Apply oxygen and elevate HOB", tag: "SCFHS" },
+    { text: "Notify surgeon", tag: "STR" },
+    { text: "Request STAT chest X-ray", tag: "NCLEX" },
+    { text: "Document vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation stabilizes hypoxia while further evaluation is arranged.",
+    distractors: {
+      STR: "Notification is secondary to oxygenation.",
+      NCLEX: "Imaging delays urgent supportive care.",
+      SAFE_DELAY: "Documentation alone is insufficient."
+    }
+  }
+},
+{
+  q: "A patient on hemodialysis develops sudden hypotension and dyspnea. What is the FIRST nursing action?",
+  options: [
+    { text: "Stop dialysis and assess airway/breathing", tag: "SCFHS" },
+    { text: "Notify nephrologist", tag: "STR" },
+    { text: "Check machine settings", tag: "NCLEX" },
+    { text: "Document vitals", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Stopping dialysis and supporting oxygenation prevents life-threatening complications.",
+    distractors: {
+      STR: "Notification comes after stabilization.",
+      NCLEX: "Checking machine delays urgent care.",
+      SAFE_DELAY: "Documentation alone does not address risk."
+    }
+  }
+},
+{
+  q: "A patient suddenly develops unilateral leg swelling and pain postoperatively. What is the PRIORITY nursing action?",
+  options: [
+    { text: "Assess leg, elevate, and notify physician", tag: "SCFHS" },
+    { text: "Apply heat locally", tag: "SAFE_DELAY" },
+    { text: "Administer PRN analgesics", tag: "NCLEX" },
+    { text: "Document findings", tag: "STR" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate assessment prevents progression of DVT and potential pulmonary embolism.",
+    distractors: {
+      SAFE_DELAY: "Heat alone does not prevent clot formation.",
+      NCLEX: "Analgesics do not treat underlying DVT.",
+      STR: "Documentation is secondary to urgent intervention."
+    }
+  }
+},
+{
+  q: "A patient with acute MI develops hypotension and chest pain. What should the nurse do FIRST?",
+  options: [
+    { text: "Apply oxygen and monitor vitals", tag: "SCFHS" },
+    { text: "Notify cardiologist", tag: "STR" },
+    { text: "Obtain ECG", tag: "NCLEX" },
+    { text: "Document pain level", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Oxygenation stabilizes the patient and prevents further ischemia before further interventions.",
+    distractors: {
+      STR: "Notification is secondary to immediate support.",
+      NCLEX: "ECG delays urgent care.",
+      SAFE_DELAY: "Documentation alone is insufficient."
+    }
+  }
+},
+{
+  q: "A patient develops sudden wheezing, dyspnea, and SpO₂ 84% due to an asthma attack. What is the PRIORITY action?",
+  options: [
+    { text: "Administer inhaled bronchodilator immediately", tag: "SCFHS" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Obtain arterial blood gas", tag: "NCLEX" },
+    { text: "Monitor vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate bronchodilation improves oxygenation and prevents respiratory failure.",
+    distractors: {
+      STR: "Notification comes after initial intervention.",
+      NCLEX: "ABG delays urgent therapy.",
+      SAFE_DELAY: "Observation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient with a tracheostomy develops sudden respiratory distress. What should the nurse do FIRST?",
+  options: [
+    { text: "Check for obstruction and suction", tag: "SCFHS" },
+    { text: "Call respiratory therapy", tag: "STR" },
+    { text: "Obtain chest X-ray", tag: "NCLEX" },
+    { text: "Document respiratory rate", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate suction restores airway patency and prevents hypoxia.",
+    distractors: {
+      STR: "Calling therapy delays urgent intervention.",
+      NCLEX: "Imaging is secondary to airway management.",
+      SAFE_DELAY: "Documentation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient post-thyroidectomy reports tingling in fingers and mouth. What is the FIRST nursing action?",
+  options: [
+    { text: "Administer IV calcium as prescribed", tag: "SCFHS" },
+    { text: "Assess Chvostek’s and Trousseau’s signs", tag: "NCLEX" },
+    { text: "Notify surgeon", tag: "STR" },
+    { text: "Document findings", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "IV calcium prevents tetany and airway compromise from hypocalcemia.",
+    distractors: {
+      NCLEX: "Assessment alone does not correct hypocalcemia.",
+      STR: "Notification comes after treatment.",
+      SAFE_DELAY: "Documentation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient receiving blood transfusion develops fever, chills, and flank pain. What is the FIRST nursing action?",
+  options: [
+    { text: "Stop transfusion immediately", tag: "SCFHS" },
+    { text: "Administer antipyretics", tag: "NCLEX" },
+    { text: "Notify blood bank", tag: "STR" },
+    { text: "Slow transfusion rate", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Stopping the transfusion prevents further hemolytic reaction and complications.",
+    distractors: {
+      NCLEX: "Medication does not address cause.",
+      STR: "Notification follows immediate cessation.",
+      SAFE_DELAY: "Slowing infusion prolongs exposure."
+    }
+  }
+},
+{
+  q: "A patient with heart failure develops pink frothy sputum and SpO₂ 86%. What is the PRIORITY action?",
+  options: [
+    { text: "Increase oxygen via non-rebreather mask", tag: "SCFHS" },
+    { text: "Prepare IV furosemide", tag: "NCLEX" },
+    { text: "Notify rapid response team", tag: "STR" },
+    { text: "Auscultate lung sounds", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate oxygenation reduces hypoxia before other interventions.",
+    distractors: {
+      NCLEX: "Diuretics do not immediately correct hypoxia.",
+      STR: "Escalation is secondary to stabilization.",
+      SAFE_DELAY: "Assessment alone delays care."
+    }
+  }
+},
+{
+  q: "A postoperative patient develops sudden hypotension and tachycardia. What should the nurse do FIRST?",
+  options: [
+    { text: "Assess for bleeding and apply oxygen", tag: "SCFHS" },
+    { text: "Notify surgeon", tag: "STR" },
+    { text: "Check lab results", tag: "NCLEX" },
+    { text: "Document vitals", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Rapid assessment and stabilization prevent life-threatening hemorrhage.",
+    distractors: {
+      STR: "Notification comes after initial intervention.",
+      NCLEX: "Labs delay urgent care.",
+      SAFE_DELAY: "Documentation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient with acute stroke suddenly develops facial droop and slurred speech. What is the FIRST nursing action?",
+  options: [
+    { text: "Perform rapid neurological assessment", tag: "SCFHS" },
+    { text: "Notify stroke team", tag: "STR" },
+    { text: "Obtain CT scan", tag: "NCLEX" },
+    { text: "Check blood glucose", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Immediate assessment identifies deficits and guides urgent interventions.",
+    distractors: {
+      STR: "Notification comes after assessment.",
+      NCLEX: "Imaging is secondary.",
+      SAFE_DELAY: "Glucose check delays urgent care."
+    }
+  }
+},
+{
+  q: "A patient with COPD becomes increasingly drowsy, SpO₂ 88% on 4 L O₂. ABG: pH 7.28, PaCO₂ 62 mmHg. What is the PRIORITY action?",
+  options: [
+    { text: "Prepare for noninvasive ventilation (BiPAP)", tag: "SCFHS" },
+    { text: "Increase oxygen flow", tag: "SAFE_DELAY" },
+    { text: "Notify physician", tag: "STR" },
+    { text: "Encourage deep breathing and coughing", tag: "NCLEX" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "BiPAP corrects CO₂ retention and prevents respiratory failure.",
+    distractors: {
+      SAFE_DELAY: "Increasing O₂ alone worsens CO₂ retention.",
+      STR: "Notification follows stabilization.",
+      NCLEX: "Breathing exercises are insufficient."
+    }
+  }
+},
+{
+  q: "A patient with septic shock remains hypotensive despite 2 liters of IV crystalloids. MAP is 58 mmHg. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Initiate vasopressor infusion as prescribed", tag: "SCFHS" },
+    { text: "Increase IV fluid rate", tag: "NCLEX" },
+    { text: "Notify the intensivist", tag: "STR" },
+    { text: "Reassess urine output", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Persistent hypotension after adequate fluid resuscitation indicates the need for vasopressors to maintain organ perfusion.",
+    distractors: {
+      NCLEX: "Additional fluids risk fluid overload without improving perfusion.",
+      STR: "Notification should not delay hemodynamic stabilization.",
+      SAFE_DELAY: "Assessment alone delays lifesaving therapy."
+    }
+  }
+},
+{
+  q: "A ventilated patient suddenly develops high peak airway pressures and absent breath sounds on the right. What should the nurse do FIRST?",
+  options: [
+    { text: "Suspect pneumothorax and prepare for emergency intervention", tag: "SCFHS" },
+    { text: "Suction the endotracheal tube", tag: "NCLEX" },
+    { text: "Notify respiratory therapy", tag: "STR" },
+    { text: "Check ventilator alarms", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Sudden unilateral breath sound loss with high pressures suggests tension pneumothorax requiring immediate action.",
+    distractors: {
+      NCLEX: "Suctioning does not resolve lung collapse.",
+      STR: "Escalation should not delay recognition of a life-threatening emergency.",
+      SAFE_DELAY: "Alarm checks delay critical intervention."
+    }
+  }
+},
+{
+  q: "A patient with acute pancreatitis reports severe epigastric pain radiating to the back and develops hypotension. What is the nurse’s PRIORITY?",
+  options: [
+    { text: "Initiate aggressive IV fluid resuscitation", tag: "SCFHS" },
+    { text: "Administer opioid analgesia", tag: "NCLEX" },
+    { text: "Notify gastroenterology", tag: "STR" },
+    { text: "Insert nasogastric tube", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Fluid shifts and third spacing make volume resuscitation the priority to prevent shock.",
+    distractors: {
+      NCLEX: "Pain control is important but secondary to perfusion.",
+      STR: "Consultation should not delay stabilization.",
+      SAFE_DELAY: "NG decompression is not the immediate priority."
+    }
+  }
+},
+{
+  q: "A patient with head trauma shows decreasing level of consciousness and unequal pupils. What is the FIRST nursing action?",
+  options: [
+    { text: "Elevate head of bed and ensure airway protection", tag: "SCFHS" },
+    { text: "Notify neurosurgeon", tag: "STR" },
+    { text: "Prepare for CT scan", tag: "NCLEX" },
+    { text: "Document neurological changes", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Airway and intracranial pressure control are priorities in acute neurological deterioration.",
+    distractors: {
+      STR: "Notification should follow immediate stabilization.",
+      NCLEX: "Imaging is secondary to airway and perfusion.",
+      SAFE_DELAY: "Documentation delays intervention."
+    }
+  }
+},
+{
+  q: "A patient receiving magnesium sulfate for preeclampsia has a respiratory rate of 10/min and absent reflexes. What should the nurse do FIRST?",
+  options: [
+    { text: "Stop magnesium infusion and prepare calcium gluconate", tag: "SCFHS" },
+    { text: "Increase oxygen delivery", tag: "NCLEX" },
+    { text: "Notify obstetrician", tag: "STR" },
+    { text: "Monitor fetal heart rate", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Signs of magnesium toxicity require immediate cessation and antidote preparation.",
+    distractors: {
+      NCLEX: "Oxygen does not reverse toxicity.",
+      STR: "Notification must not delay antidote preparation.",
+      SAFE_DELAY: "Fetal monitoring is secondary to maternal stabilization."
+    }
+  }
+},
+{
+  q: "A patient with liver failure develops confusion and asterixis. Ammonia level is elevated. What is the PRIORITY nursing intervention?",
+  options: [
+    { text: "Administer lactulose as prescribed", tag: "SCFHS" },
+    { text: "Restrict dietary protein", tag: "NCLEX" },
+    { text: "Notify hepatology", tag: "STR" },
+    { text: "Document neurological status", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Lactulose reduces ammonia absorption and prevents worsening encephalopathy.",
+    distractors: {
+      NCLEX: "Dietary changes are not immediate treatment.",
+      STR: "Consultation should not delay therapy.",
+      SAFE_DELAY: "Documentation alone is insufficient."
+    }
+  }
+},
+{
+  q: "A trauma patient suddenly becomes restless with falling blood pressure and distended neck veins. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Suspect cardiac tamponade and prepare for emergency response", tag: "SCFHS" },
+    { text: "Administer IV fluids rapidly", tag: "NCLEX" },
+    { text: "Notify trauma surgeon", tag: "STR" },
+    { text: "Reassess vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Beck’s triad suggests tamponade requiring immediate recognition and escalation.",
+    distractors: {
+      NCLEX: "Fluids alone do not relieve tamponade.",
+      STR: "Notification must not delay recognition.",
+      SAFE_DELAY: "Assessment alone delays lifesaving action."
+    }
+  }
+},
+{
+  q: "A patient with diabetic ketoacidosis is receiving IV insulin. Blood glucose is decreasing appropriately, but potassium level is 3.1 mEq/L. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Hold insulin infusion and administer potassium", tag: "SCFHS" },
+    { text: "Continue insulin as ordered", tag: "NCLEX" },
+    { text: "Notify the physician of hypokalemia", tag: "STR" },
+    { text: "Recheck potassium level in one hour", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Insulin drives potassium into cells and may precipitate fatal arrhythmias in hypokalemia. Potassium correction takes priority.",
+    distractors: {
+      NCLEX: "Continuing insulin risks worsening hypokalemia.",
+      STR: "Notification should not delay corrective action.",
+      SAFE_DELAY: "Waiting increases risk of cardiac instability."
+    }
+  }
+},
+{
+  q: "A patient with acute GI bleeding becomes tachycardic and hypotensive. Hemoglobin is pending. What should the nurse do FIRST?",
+  options: [
+    { text: "Initiate large-bore IV access and fluid resuscitation", tag: "SCFHS" },
+    { text: "Prepare the patient for endoscopy", tag: "NCLEX" },
+    { text: "Notify the gastroenterologist", tag: "STR" },
+    { text: "Check stool for occult blood", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Hemodynamic instability indicates active bleeding requiring immediate circulatory support.",
+    distractors: {
+      NCLEX: "Diagnostic procedures follow stabilization.",
+      STR: "Consultation should not delay resuscitation.",
+      SAFE_DELAY: "Testing delays lifesaving intervention."
+    }
+  }
+},
+{
+  q: "A patient with chronic kidney disease develops peaked T waves on ECG. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Administer calcium gluconate as prescribed", tag: "SCFHS" },
+    { text: "Administer sodium polystyrene sulfonate", tag: "NCLEX" },
+    { text: "Notify the nephrologist", tag: "STR" },
+    { text: "Recheck serum potassium level", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Calcium stabilizes the cardiac membrane and prevents lethal arrhythmias in hyperkalemia.",
+    distractors: {
+      NCLEX: "Potassium removal is important but not immediate cardiac protection.",
+      STR: "Notification must not delay emergency treatment.",
+      SAFE_DELAY: "Delaying intervention increases arrhythmia risk."
+    }
+  }
+},
+{
+  q: "A patient on mechanical ventilation becomes agitated and attempts to self-extubate. What should the nurse do FIRST?",
+  options: [
+    { text: "Assess airway patency and ventilator synchrony", tag: "SCFHS" },
+    { text: "Increase sedation infusion", tag: "NCLEX" },
+    { text: "Call for assistance", tag: "STR" },
+    { text: "Apply physical restraints", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Agitation may indicate hypoxia or ventilator mismatch, which must be assessed before sedation or restraints.",
+    distractors: {
+      NCLEX: "Sedation may mask respiratory compromise.",
+      STR: "Assistance is helpful but assessment is immediate priority.",
+      SAFE_DELAY: "Restraints do not address underlying cause."
+    }
+  }
+},
+{
+  q: "A patient with spinal cord injury suddenly develops severe headache, flushing, and hypertension. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Sit the patient upright and remove noxious stimuli", tag: "SCFHS" },
+    { text: "Administer antihypertensive medication", tag: "NCLEX" },
+    { text: "Notify the provider immediately", tag: "STR" },
+    { text: "Reassess blood pressure in 15 minutes", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "These findings indicate autonomic dysreflexia. Immediate nonpharmacologic interventions prevent stroke and seizures.",
+    distractors: {
+      NCLEX: "Medications are secondary if initial measures fail.",
+      STR: "Provider notification should not delay immediate action.",
+      SAFE_DELAY: "Delay risks catastrophic hypertension."
+    }
+  }
+},
+{
+  q: "A patient receiving total parenteral nutrition develops fever and chills. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Stop the infusion and assess for catheter-related infection", tag: "SCFHS" },
+    { text: "Administer antipyretics", tag: "NCLEX" },
+    { text: "Notify the physician", tag: "STR" },
+    { text: "Document findings and monitor", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "TPN is a high-risk source of bloodstream infection and must be stopped immediately.",
+    distractors: {
+      NCLEX: "Treating fever does not address infection source.",
+      STR: "Notification should not delay stopping infusion.",
+      SAFE_DELAY: "Observation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient with severe asthma shows silent chest and decreasing oxygen saturation. What should the nurse do FIRST?",
+  options: [
+    { text: "Prepare for intubation and mechanical ventilation", tag: "SCFHS" },
+    { text: "Administer additional bronchodilators", tag: "NCLEX" },
+    { text: "Notify respiratory therapy", tag: "STR" },
+    { text: "Encourage pursed-lip breathing", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Silent chest indicates minimal air movement and impending respiratory failure.",
+    distractors: {
+      NCLEX: "Bronchodilators are ineffective at this stage.",
+      STR: "Notification should not delay airway management.",
+      SAFE_DELAY: "Breathing techniques are insufficient."
+    }
+  }
+},
+{
+  q: "A patient receiving thrombolytic therapy suddenly develops severe headache and vomiting. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Stop the infusion and assess for intracranial bleeding", tag: "SCFHS" },
+    { text: "Administer antiemetics", tag: "NCLEX" },
+    { text: "Notify the provider", tag: "STR" },
+    { text: "Reassess neurological status in 30 minutes", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "These are signs of intracranial hemorrhage, a life-threatening complication requiring immediate cessation.",
+    distractors: {
+      NCLEX: "Symptom management delays emergency response.",
+      STR: "Notification follows stopping the infusion.",
+      SAFE_DELAY: "Delay risks irreversible injury."
+    }
+  }
+},
+{
+  q: "A patient with septic shock remains hypotensive despite 2 liters of IV crystalloids. MAP is 58 mmHg. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Initiate vasopressor infusion as prescribed", tag: "SCFHS" },
+    { text: "Increase IV fluid rate", tag: "NCLEX" },
+    { text: "Notify the intensivist", tag: "STR" },
+    { text: "Reassess urine output", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Persistent hypotension after adequate fluid resuscitation indicates the need for vasopressors to maintain organ perfusion.",
+    distractors: {
+      NCLEX: "Additional fluids risk fluid overload without improving perfusion.",
+      STR: "Notification should not delay hemodynamic stabilization.",
+      SAFE_DELAY: "Assessment alone delays lifesaving therapy."
+    }
+  }
+},
+{
+  q: "A ventilated patient suddenly develops high peak airway pressures and absent breath sounds on the right. What should the nurse do FIRST?",
+  options: [
+    { text: "Suspect pneumothorax and prepare for emergency intervention", tag: "SCFHS" },
+    { text: "Suction the endotracheal tube", tag: "NCLEX" },
+    { text: "Notify respiratory therapy", tag: "STR" },
+    { text: "Check ventilator alarms", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Sudden unilateral breath sound loss with high pressures suggests tension pneumothorax requiring immediate action.",
+    distractors: {
+      NCLEX: "Suctioning does not resolve lung collapse.",
+      STR: "Escalation should not delay recognition of a life-threatening emergency.",
+      SAFE_DELAY: "Alarm checks delay critical intervention."
+    }
+  }
+},
+{
+  q: "A patient with acute pancreatitis reports severe epigastric pain radiating to the back and develops hypotension. What is the nurse’s PRIORITY?",
+  options: [
+    { text: "Initiate aggressive IV fluid resuscitation", tag: "SCFHS" },
+    { text: "Administer opioid analgesia", tag: "NCLEX" },
+    { text: "Notify gastroenterology", tag: "STR" },
+    { text: "Insert nasogastric tube", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Fluid shifts and third spacing make volume resuscitation the priority to prevent shock.",
+    distractors: {
+      NCLEX: "Pain control is important but secondary to perfusion.",
+      STR: "Consultation should not delay stabilization.",
+      SAFE_DELAY: "NG decompression is not the immediate priority."
+    }
+  }
+},
+{
+  q: "A patient with head trauma shows decreasing level of consciousness and unequal pupils. What is the FIRST nursing action?",
+  options: [
+    { text: "Elevate head of bed and ensure airway protection", tag: "SCFHS" },
+    { text: "Notify neurosurgeon", tag: "STR" },
+    { text: "Prepare for CT scan", tag: "NCLEX" },
+    { text: "Document neurological changes", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Airway and intracranial pressure control are priorities in acute neurological deterioration.",
+    distractors: {
+      STR: "Notification should follow immediate stabilization.",
+      NCLEX: "Imaging is secondary to airway and perfusion.",
+      SAFE_DELAY: "Documentation delays intervention."
+    }
+  }
+},
+{
+  q: "A patient receiving magnesium sulfate for preeclampsia has a respiratory rate of 10/min and absent reflexes. What should the nurse do FIRST?",
+  options: [
+    { text: "Stop magnesium infusion and prepare calcium gluconate", tag: "SCFHS" },
+    { text: "Increase oxygen delivery", tag: "NCLEX" },
+    { text: "Notify obstetrician", tag: "STR" },
+    { text: "Monitor fetal heart rate", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Signs of magnesium toxicity require immediate cessation and antidote preparation.",
+    distractors: {
+      NCLEX: "Oxygen does not reverse toxicity.",
+      STR: "Notification must not delay antidote preparation.",
+      SAFE_DELAY: "Fetal monitoring is secondary to maternal stabilization."
+    }
+  }
+},
+{
+  q: "A patient with liver failure develops confusion and asterixis. Ammonia level is elevated. What is the PRIORITY nursing intervention?",
+  options: [
+    { text: "Administer lactulose as prescribed", tag: "SCFHS" },
+    { text: "Restrict dietary protein", tag: "NCLEX" },
+    { text: "Notify hepatology", tag: "STR" },
+    { text: "Document neurological status", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Lactulose reduces ammonia absorption and prevents worsening encephalopathy.",
+    distractors: {
+      NCLEX: "Dietary changes are not immediate treatment.",
+      STR: "Consultation should not delay therapy.",
+      SAFE_DELAY: "Documentation alone is insufficient."
+    }
+  }
+},
+{
+  q: "A trauma patient suddenly becomes restless with falling blood pressure and distended neck veins. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Suspect cardiac tamponade and prepare for emergency response", tag: "SCFHS" },
+    { text: "Administer IV fluids rapidly", tag: "NCLEX" },
+    { text: "Notify trauma surgeon", tag: "STR" },
+    { text: "Reassess vital signs", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Beck’s triad suggests tamponade requiring immediate recognition and escalation.",
+    distractors: {
+      NCLEX: "Fluids alone do not relieve tamponade.",
+      STR: "Notification must not delay recognition.",
+      SAFE_DELAY: "Assessment alone delays lifesaving action."
+    }
+  }
+},
+{
+  q: "A patient with acute stroke suddenly vomits and becomes drowsy. Blood pressure is 210/110 mmHg. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Maintain airway and elevate head of bed 30 degrees", tag: "SCFHS" },
+    { text: "Administer antihypertensive medication", tag: "NCLEX" },
+    { text: "Notify the stroke team immediately", tag: "STR" },
+    { text: "Prepare for urgent CT scan", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Sudden neurologic decline suggests increased intracranial pressure. Airway protection and positioning prevent aspiration and further rise in ICP.",
+    distractors: {
+      NCLEX: "Blood pressure reduction may worsen cerebral perfusion if done prematurely.",
+      STR: "Escalation is required but must follow immediate stabilization.",
+      SAFE_DELAY: "Transport without stabilization increases risk."
+    }
+  }
+},
+{
+  q: "A patient with severe hyponatremia (Na⁺ 118 mEq/L) develops seizures. What should the nurse do FIRST?",
+  options: [
+    { text: "Administer hypertonic saline as prescribed", tag: "SCFHS" },
+    { text: "Apply seizure precautions", tag: "NCLEX" },
+    { text: "Notify the physician immediately", tag: "STR" },
+    { text: "Recheck serum sodium level", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Symptomatic hyponatremia requires immediate correction to prevent cerebral edema and herniation.",
+    distractors: {
+      NCLEX: "Safety measures do not treat the underlying cause.",
+      STR: "Notification must not delay corrective therapy.",
+      SAFE_DELAY: "Rechecking labs delays lifesaving intervention."
+    }
+  }
+},
+{
+  q: "A mechanically ventilated patient suddenly has high peak airway pressures and decreased oxygen saturation. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Assess for kinks or obstruction in the ventilator circuit", tag: "SCFHS" },
+    { text: "Increase FiO₂ to 100%", tag: "NCLEX" },
+    { text: "Notify respiratory therapy", tag: "STR" },
+    { text: "Administer sedation", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Mechanical causes must be ruled out immediately as they are rapidly correctable and life-threatening.",
+    distractors: {
+      NCLEX: "Increasing oxygen does not resolve obstruction.",
+      STR: "Help is useful but immediate assessment is faster.",
+      SAFE_DELAY: "Sedation may worsen hypoventilation."
+    }
+  }
+},
+{
+  q: "A patient with suspected tension pneumothorax develops tracheal deviation and hypotension. What should the nurse do FIRST?",
+  options: [
+    { text: "Prepare for immediate needle decompression", tag: "SCFHS" },
+    { text: "Administer high-flow oxygen", tag: "NCLEX" },
+    { text: "Notify the physician STAT", tag: "STR" },
+    { text: "Obtain a chest X-ray", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Tension pneumothorax is rapidly fatal without immediate decompression.",
+    distractors: {
+      NCLEX: "Oxygen is supportive but does not relieve pressure.",
+      STR: "Escalation should not delay emergency intervention.",
+      SAFE_DELAY: "Imaging delays lifesaving treatment."
+    }
+  }
+},
+{
+  q: "A patient with gastrointestinal bleeding has a sudden drop in blood pressure and altered mental status. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Activate massive transfusion protocol", tag: "SCFHS" },
+    { text: "Check hemoglobin level", tag: "NCLEX" },
+    { text: "Notify the attending physician", tag: "STR" },
+    { text: "Document vital sign changes", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Signs of hemorrhagic shock require immediate blood replacement to restore perfusion.",
+    distractors: {
+      NCLEX: "Laboratory confirmation delays resuscitation.",
+      STR: "Notification should not delay protocol activation.",
+      SAFE_DELAY: "Documentation alone is unsafe."
+    }
+  }
+},
+{
+  q: "A patient receiving continuous insulin infusion develops sudden confusion and diaphoresis. What should the nurse do FIRST?",
+  options: [
+    { text: "Stop insulin and administer IV dextrose", tag: "SCFHS" },
+    { text: "Recheck capillary glucose", tag: "NCLEX" },
+    { text: "Notify the provider", tag: "STR" },
+    { text: "Monitor neurological status", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Neuroglycopenic symptoms indicate hypoglycemia requiring immediate reversal.",
+    distractors: {
+      NCLEX: "Rechecking delays urgent treatment.",
+      STR: "Notification should not precede intervention.",
+      SAFE_DELAY: "Monitoring without treatment risks seizure or coma."
+    }
+  }
+},
+{
+  q: "A patient with newly placed tracheostomy becomes restless and cyanotic. What is the nurse’s FIRST action?",
+  options: [
+    { text: "Assess tracheostomy patency and suction if needed", tag: "SCFHS" },
+    { text: "Increase oxygen concentration", tag: "NCLEX" },
+    { text: "Call for assistance", tag: "STR" },
+    { text: "Loosen tracheostomy ties", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Airway obstruction is the most immediate and correctable cause of distress.",
+    distractors: {
+      NCLEX: "Oxygen does not bypass obstruction.",
+      STR: "Assistance is helpful but assessment is immediate.",
+      SAFE_DELAY: "Loosening ties does not restore airway."
+    }
+  }
+},
+{
+  q: "A patient with suspected sepsis has a lactate level of 5.2 mmol/L. What is the nurse’s PRIORITY action?",
+  options: [
+    { text: "Initiate rapid IV fluid resuscitation", tag: "SCFHS" },
+    { text: "Administer broad-spectrum antibiotics", tag: "NCLEX" },
+    { text: "Notify the physician", tag: "STR" },
+    { text: "Repeat lactate measurement", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Elevated lactate reflects tissue hypoperfusion requiring immediate circulatory support.",
+    distractors: {
+      NCLEX: "Antibiotics are essential but fluids address immediate shock.",
+      STR: "Notification should not delay resuscitation.",
+      SAFE_DELAY: "Repeating labs delays intervention."
+    }
+  }
+},
+{
+  q: "A patient with acute heart failure suddenly develops pink frothy sputum and severe anxiety. What should the nurse do FIRST?",
+  options: [
+    { text: "Apply high-flow oxygen and sit the patient upright", tag: "SCFHS" },
+    { text: "Administer IV diuretics", tag: "NCLEX" },
+    { text: "Notify the cardiology team", tag: "STR" },
+    { text: "Reassure the patient", tag: "SAFE_DELAY" }
+  ],
+  correctTag: "SCFHS",
+  rationale: {
+    correct: "Acute pulmonary edema requires immediate improvement of oxygenation and ventilation.",
+    distractors: {
+      NCLEX: "Diuretics help but do not provide immediate oxygenation.",
+      STR: "Escalation follows stabilization.",
+      SAFE_DELAY: "Reassurance alone is inadequate."
+    }
+  }
+}
+];
+
+// ================= ENGINE =================
+let shuffledQuestions = [];
+let currentIndex = 0;
+let selectedIndex = null;
+
+let score = { SCFHS:0, NCLEX:0, STR:0, SAFE_DELAY:0 };
+
+function shuffle(arr) {
+  return [...arr].sort(() => Math.random() - 0.5);
+}
+
+function startExam() {
+  const name = candidateName.value.trim();
+  const id = candidateID.value.trim();
+  if (!name || !id) return alert("Enter Name and ID");
+
+  shuffledQuestions = shuffle(questions).map(q => ({
+    ...q,
+    options: shuffle(q.options)
+  }));
+
+  startScreen.classList.add("hidden");
+  examScreen.classList.remove("hidden");
+  loadQuestion();
+}
+
+function loadQuestion() {
+  selectedIndex = null;
+  rationaleBox.classList.add("hidden");
+  nextBtn.classList.add("hidden");
+
+  const q = shuffledQuestions[currentIndex];
+  qCounter.innerText = `Question ${currentIndex + 1} of ${shuffledQuestions.length}`;
+  questionText.innerText = q.q;
+
+  options.innerHTML = "";
+  q.options.forEach((opt, i) => {
+    const div = document.createElement("div");
+    div.className = "option";
+    div.innerText = opt.text;
+    div.onclick = () => selectOption(div, i);
+    options.appendChild(div);
+  });
+}
+
+function selectOption(div, index) {
+  document.querySelectorAll(".option").forEach(o => o.classList.remove("selected"));
+  div.classList.add("selected");
+  selectedIndex = index;
+}
+
+function submitAnswer() {
+  if (selectedIndex === null) return alert("Select an option");
+
+  const q = shuffledQuestions[currentIndex];
+  const chosenOption = q.options[selectedIndex];
+  const isCorrect = chosenOption.tag === q.correctTag;
+
+  score[chosenOption.tag]++;
+
+  document.querySelectorAll(".option").forEach((o, i) => {
+    if (q.options[i].tag === q.correctTag) o.classList.add("correct");
+    if (i === selectedIndex && !isCorrect) o.classList.add("wrong");
+  });
+
+  rationaleBox.classList.remove("hidden");
+  rationaleBox.innerHTML = isCorrect
+    ? `<b>Correct.</b><br><br>${q.rationale.correct}`
+    : `<b>Incorrect.</b><br><br>${q.rationale.distractors[chosenOption.tag]}
+       <hr><b>Correct Rationale:</b><br>${q.rationale.correct}`;
+
+  nextBtn.classList.remove("hidden");
+}
+
+function nextQuestion() {
+  currentIndex++;
+  currentIndex < shuffledQuestions.length ? loadQuestion() : showResult();
+}
+
+function showResult() {
+  examScreen.classList.add("hidden");
+  resultScreen.classList.remove("hidden");
+
+  const decision = score.SCFHS >= score.NCLEX && score.SCFHS >= score.STR
+    ? "🟢 GO — SCFHS Ready"
+    : "🔴 NO-GO — Not SCFHS Ready";
+
+  finalReport.innerHTML = `
+    <b>Decision:</b> ${decision}<br><br>
+    <b>SCFHS Alignment:</b> ${score.SCFHS}<br>
+    <b>NCLEX Bias:</b> ${score.NCLEX}<br>
+    <b>STR Bias:</b> ${score.STR}<br><br>
+    <b>Examiner Interpretation:</b><br>
+    ${decision.includes("GO")
+      ? "Consistent prioritization aligned with SCFHS Prometric expectations."
+      : "Delayed or escalation-biased decision-making inconsistent with SCFHS standards."}
+  `;
+}
+</script>
+
+</body>
+</html>
